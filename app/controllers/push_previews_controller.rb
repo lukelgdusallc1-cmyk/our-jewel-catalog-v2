@@ -124,7 +124,7 @@ class PushPreviewsController < ApplicationController
                "Skipped: #{@skipped}, Failed: #{@failed}"
     )
 
-    render :result
+    render :result, layout: !request.xhr?
   end
 
   private

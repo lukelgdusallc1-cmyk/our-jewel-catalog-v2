@@ -79,18 +79,24 @@ export default class extends Controller {
         "text/html"
       )
 
-      const newContent = page.querySelector("main.main")
-      const currentContent = document.querySelector(
-        "main.main"
-      )
-
-      if (!newContent || !currentContent) {
-        throw new Error(
-          "Publishing response page could not be displayed."
+      const newContent = page.querySelector(
+          "#shopify-push-results"
         )
-      }
 
-      currentContent.replaceWith(newContent)
+        const currentContent =
+          form.closest("main") ||
+          document.querySelector(".app-content")
+
+        if (!newContent || !currentContent) {
+          throw new Error(
+            "Publishing response could not be verified. " +
+            "Check Shopify Products and Render logs before retrying."
+          )
+        }
+
+        currentContent.replaceChildren(
+          document.importNode(newContent, true)
+        )
 
     } catch (error) {
       console.error("Shopify push error:", error)
