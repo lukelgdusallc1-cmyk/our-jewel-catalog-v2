@@ -1,3 +1,6 @@
+require "net/http"
+require "uri"
+
 module Shopify
   class ProductPublisher
 
@@ -206,6 +209,87 @@ module Shopify
     # CREATE SHOPIFY PRODUCT
     # ========================================
 
+    def valid_supplier_image?(url)
+
+      uri = URI.parse(url.to_s)
+
+      return false unless uri.is_a?(URI::HTTPS)
+      return false unless uri.port == 443
+      return false if uri.userinfo.present?
+
+      # Trusted supplier image domain.
+      allowed_hosts = ["dna3.dnalinks.in"]
+
+      return false unless allowed_hosts.include?(
+        uri.host.to_s.downcase
+      )
+
+      request = Net::HTTP::Get.new(uri.request_uri)
+
+      request["Range"] = "bytes=0-31"
+
+      catch(:image_probe_result) do
+
+        Net::HTTP.start(
+          uri.host,
+          uri.port,
+          use_ssl: true,
+          open_timeout: 5,
+          read_timeout: 5
+        ) do |http|
+
+          http.request(request) do |response|
+
+            unless [200, 206].include?(response.code.to_i)
+              throw :image_probe_result, false
+            end
+
+            header = "".b
+
+            response.read_body do |chunk|
+
+              header << chunk.byteslice(
+                0,
+                16 - header.bytesize
+              ).to_s.b
+
+              if header.bytesize >= 16
+
+                valid_image =
+                  header.start_with?("\xFF\xD8\xFF".b) ||
+                  header.start_with?("\x89PNG\r\n\x1A\n".b) ||
+                  header.start_with?("GIF87a".b) ||
+                  header.start_with?("GIF89a".b) ||
+                  (
+                    header.byteslice(0, 4) == "RIFF".b &&
+                    header.byteslice(8, 4) == "WEBP".b
+                  )
+
+                throw :image_probe_result, valid_image
+
+              end
+
+            end
+
+            false
+
+          end
+
+        end
+
+      end
+
+    rescue StandardError => e
+
+      Rails.logger.warn(
+        "Supplier image validation failed: #{e.class}"
+      )
+
+      false
+
+    end
+
+
     def create_product(preview)
 
       mutation = <<~GRAPHQL
@@ -274,10 +358,15 @@ module Shopify
 
       photos = Array(preview[:photos])
         .select do |url|
-          url.to_s.start_with?("https://")
+          valid_supplier_image?(url)
         end
         .uniq
         .first(10)
+
+      if photos.empty?
+        raise PublishError,
+              "No valid supplier images found for #{preview[:stock_no]}"
+      end
 
       media = photos.map do |url|
 
